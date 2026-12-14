@@ -39,18 +39,17 @@ Rules:
 
 
 # ---------- 1. Retrieval ----------
-def retrieve(question: str, k: int = TOP_K) -> list[dict]:
+def retrieve(question: str, k: int = TOP_K, only_current: bool = True) -> list[dict]:
     result = get_collection().query(
         query_embeddings=embed([question]),
         n_results=k,
-        where={"status": "current"},   # eski/arşiv dokümanları dışarıda bırak
+        where={"status": "current"} if only_current else None,   # False = ablation için filtresiz
     )
     return [
         {"chunk_id": cid, "text": doc, "metadata": meta, "distance": dist}
         for cid, doc, meta, dist in zip(result["ids"][0], result["documents"][0],
                                         result["metadatas"][0], result["distances"][0])
     ]
-
 
 # ---------- 2. Prompt ----------
 def build_context(chunks: list[dict]) -> str:
@@ -92,8 +91,8 @@ def generate(question: str, chunks: list[dict]) -> dict:
 
 
 # ---------- Hepsi bir arada ----------
-def answer(question: str) -> dict:
-    chunks = retrieve(question)
+def answer(question: str, only_current: bool = True) -> dict:
+    chunks = retrieve(question, only_current=only_current)
     result = generate(question, chunks)
     # chunk id'lerini dosya adlarına çevir (eval'de source_files ile karşılaştırmak için)
     id_to_file = {c["chunk_id"]: c["metadata"]["source_file"] for c in chunks}
