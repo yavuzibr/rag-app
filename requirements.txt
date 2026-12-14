@@ -1,0 +1,5 @@
+python-dotenv
+python-frontmatter
+sentence-transformers
+chromadb
+openai
