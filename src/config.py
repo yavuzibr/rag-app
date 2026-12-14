@@ -21,7 +21,7 @@ LLM_MODELS = {
     "primary":    "google/gemma-4-31b-it:free",          # ID'yi doğrula
     "fallback_1": "google/gemma-4-26b-a4b-it:free",
     "fallback_2": "nvidia/nemotron-3.5-lightning:free",  # ID'yi doğrula
-    "judge":      "nvidia/nemotron-3-ultra:free",        # ID'yi doğrula
+    "judge":      "nvidia/nemotron-3-ultra-550b-a55b:free",        # ID'yi doğrula
 }
 
 EMBEDDING_MODELS = {
