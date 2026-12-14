@@ -4,7 +4,7 @@ import chromadb
 from sentence_transformers import SentenceTransformer
 
 from config import CHROMA_DIR, COLLECTION_NAME, DOCS_DIR, EMBEDDING_MODELS, ACTIVE_EMBEDDING
-from chunking import chunk_markdown_file
+from chunking import chunk_all_documents
 
 
 @lru_cache(maxsize=1)
@@ -24,7 +24,7 @@ def get_collection():
 
 
 def build_index() -> int:
-    chunks = [c for path in sorted(DOCS_DIR.rglob("*.md")) for c in chunk_markdown_file(path)]
+    chunks = chunk_all_documents()   # MD + PDF, hepsi aynı Chunk şemasında
 
     # Her seferinde sıfırdan kur: silinen/değişen chunk'lar eski haliyle kalmasın
     client = chromadb.PersistentClient(path=str(CHROMA_DIR))

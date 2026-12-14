@@ -1,8 +1,10 @@
+import csv
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 
 import frontmatter
+from pypdf import PdfReader
 from transformers import AutoTokenizer
 
 from config import (DOCS_DIR, ROOT_DIR, EMBEDDING_MODELS, ACTIVE_EMBEDDING,
@@ -109,14 +111,26 @@ def split_by_headings(content: str) -> list[tuple[str, str]]:
     return sections
 
 
-def chunk_markdown_file(path) -> list[Chunk]:
-    post = frontmatter.load(path)
-    meta = post.metadata
-    rel_path = path.relative_to(ROOT_DIR).as_posix()
-    doc_id = meta.get("doc_id", path.stem)
+# ---------- Metadata kataloğu ----------
+MANIFEST_PATH = ROOT_DIR / "metadata" / "documents_manifest.csv"
 
+
+@lru_cache(maxsize=1)
+def load_manifest() -> dict[str, dict]:
+    """file_path -> {doc_id, title, status, ...}"""
+    if not MANIFEST_PATH.exists():
+        return {}
+    with MANIFEST_PATH.open(encoding="utf-8") as f:
+        return {row["file_path"]: row for row in csv.DictReader(f)}
+
+
+# ---------- Ortak chunk üretici ----------
+def chunk_text(content: str, rel_path: str, fmt: str, doc_id: str,
+               status: str, last_updated: str, id_prefix: str | None = None) -> list[Chunk]:
+    """Markdown biçimindeki metni chunk'lara böler. Tüm formatlar buradan geçer."""
+    id_prefix = id_prefix or doc_id
     chunks = []
-    for section, body in split_by_headings(post.content):
+    for section, body in split_by_headings(content):
         header = f"[{section}]\n"
         # Başlık da token harcar, bütçeden düşülür
         body_budget = CHUNK_MAX_TOKENS - count_tokens(header)
@@ -124,37 +138,111 @@ def chunk_markdown_file(path) -> list[Chunk]:
         for piece in split_long_section(body, body_budget, CHUNK_OVERLAP_TOKENS):
             text = header + piece   # Contextual chunk header
             chunks.append(Chunk(
-                chunk_id=f"{doc_id}#{len(chunks):03d}",
+                chunk_id=f"{id_prefix}#{len(chunks):03d}",
                 text=text,
                 metadata={
                     "doc_id": doc_id,
                     "source_file": rel_path,
                     "section": section,
-                    "format": "md",
-                    "status": str(meta.get("status", "current")),
-                    "last_updated": str(meta.get("last_updated", "")),
+                    "format": fmt,
+                    "status": status,
+                    "last_updated": last_updated,
                     "n_tokens": count_tokens(text),
                 },
             ))
     return chunks
 
 
+# ---------- Markdown ----------
+def chunk_markdown_file(path) -> list[Chunk]:
+    post = frontmatter.load(path)
+    meta = post.metadata
+    return chunk_text(
+        content=post.content,
+        rel_path=path.relative_to(ROOT_DIR).as_posix(),
+        fmt="md",
+        doc_id=meta.get("doc_id", path.stem),
+        status=str(meta.get("status", "current")),
+        last_updated=str(meta.get("last_updated", "")),
+    )
+
+
+# ---------- PDF ----------
+FOOTER = re.compile(r"^Quillstack Inc\. — .+ — [A-Z0-9-]+( Page \d+)?$")
+PAGE_NUMBER = re.compile(r"^Page \d+$")
+META_LINE = re.compile(r"^doc_id: ")                       # metadata manifest'ten gelecek
+BULLET = re.compile(r"^[\x7f\u2022\ue000-\uf8ff]\s*")     # PDF'in garip madde işaretleri
+NUMBERED_HEADING = re.compile(r"^(\d+)\.\s+([A-Z].*)$")    # "2. Run logs"
+
+
+def pdf_to_markdown(path, title: str) -> str:
+    """PDF metnini temizler ve Markdown'a çevirir, böylece aynı chunker kullanılabilir."""
+    raw = "\n".join(page.extract_text() for page in PdfReader(path).pages)
+    lines = [f"# {title}"]
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or FOOTER.match(line) or PAGE_NUMBER.match(line) or META_LINE.match(line):
+            continue
+        if line == title:                     # başlık zaten H1 olarak eklendi
+            continue
+        if NUMBERED_HEADING.match(line):
+            lines += ["", f"## {line}"]       # numaralı başlık -> Markdown başlığı
+        elif BULLET.match(line):
+            lines.append(BULLET.sub("- ", line))
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def chunk_pdf_file(path) -> list[Chunk]:
+    rel_path = path.relative_to(ROOT_DIR).as_posix()
+    entry = load_manifest().get(rel_path)
+    if entry is None:
+        print(f"UYARI: {rel_path} manifest'te yok, varsayılan metadata kullanılıyor")
+        entry = {"doc_id": path.stem, "title": path.stem, "status": "current",
+                 "effective_or_updated": ""}
+    return chunk_text(
+        content=pdf_to_markdown(path, entry["title"]),
+        rel_path=rel_path,
+        fmt="pdf",
+        doc_id=entry["doc_id"],
+        status=entry["status"],
+        last_updated=entry["effective_or_updated"],
+        # Aynı dokümanın farklı sürümleri aynı doc_id'yi taşır (v1 ve v2 = POL-002).
+        # Chunk ID'leri çakışmasın diye sürüm tarihi ID'ye eklenir: POL-002@2025-07-01#000
+        id_prefix=f'{entry["doc_id"]}@{entry["effective_or_updated"]}',
+    )
+
+
+# ---------- Tek giriş noktası ----------
+CHUNKERS = {".md": chunk_markdown_file, ".pdf": chunk_pdf_file}
+
+
+def chunk_all_documents() -> list[Chunk]:
+    chunks = []
+    for path in sorted(DOCS_DIR.rglob("*")):
+        chunker = CHUNKERS.get(path.suffix.lower())
+        if chunker:
+            chunks.extend(chunker(path))
+    return chunks
+
+
 if __name__ == "__main__":
-    all_chunks = []
-    for path in sorted(DOCS_DIR.rglob("*.md")):
-        chunks = chunk_markdown_file(path)
-        all_chunks.extend(chunks)
-        print(f"{path.name}: {len(chunks)} chunk")
+    import sys
+    from collections import Counter
+
+    all_chunks = chunk_all_documents()
+    per_file = Counter(c.metadata["source_file"] for c in all_chunks)
+    for f, n in per_file.items():
+        print(f"{n:3} chunk  {f}")
 
     sizes = [c.metadata["n_tokens"] for c in all_chunks]
-    print(f"\nToplam: {len(all_chunks)} chunk")
-    print(f"Token -> min: {min(sizes)}, ortalama: {sum(sizes) // len(sizes)}, max: {max(sizes)}")
+    print(f"\nToplam: {len(all_chunks)} chunk | token min {min(sizes)}, ort {sum(sizes) // len(sizes)}, max {max(sizes)}")
     print(f"Limit ({CHUNK_MAX_TOKENS}) aşan chunk: {sum(s > CHUNK_MAX_TOKENS for s in sizes)}")
+    print("Status dağılımı:", dict(Counter(c.metadata["status"] for c in all_chunks)))
 
-    # Demo: bölme mantığını görmek için küçük bir limitle dene
-    print("\n--- Demo: 'Signature verification' bölümü 60 token limitle ---")
-    section, body = [s for s in split_by_headings(
-        frontmatter.load(DOCS_DIR / "product/webhooks.md").content)
-        if s[0].endswith("Signature verification")][0]
-    for k, piece in enumerate(split_long_section(body, max_tokens=60, overlap_tokens=30), 1):
-        print(f"\n[Parça {k} | {count_tokens(piece)} token]\n{piece}")
+    # İstersen bir PDF'in Markdown'a çevrilmiş halini gör: python src/chunking.py show
+    if len(sys.argv) > 1 and sys.argv[1] == "show":
+        pdf = DOCS_DIR / "policies" / "data_retention_policy_v2_2025.pdf"
+        title = load_manifest()[pdf.relative_to(ROOT_DIR).as_posix()]["title"]
+        print("\n" + pdf_to_markdown(pdf, title))
