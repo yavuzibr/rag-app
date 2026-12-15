@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set up SAML SSO with Okta | Quillstack Help Center</title>
+<meta name="doc_id" content="HELP-014">
+<meta name="last_updated" content="2025-06-18">
+</head>
+<body>
+<nav>Home &gt; Help Center &gt; Admin &gt; Single sign-on</nav>
+<article>
+<h1>Set up SAML SSO with Okta</h1>
+<p class="note"><strong>Plan availability:</strong> Business and Enterprise.</p>
+
+<h2>Before you start</h2>
+<ul>
+  <li>You must be a workspace <strong>Admin</strong> in Quillstack and an administrator in Okta.</li>
+  <li>Verify your email domain under <em>Settings → Security → Domains</em>. Domain verification uses a DNS TXT record and can take up to 24 hours.</li>
+</ul>
+
+<h2>Steps</h2>
+<ol>
+  <li>In Okta, create a new SAML 2.0 app integration named "Quillstack".</li>
+  <li>Set the <strong>Single sign-on URL (ACS URL)</strong> to <code>https://auth.quillstack.example/saml/{workspace_id}/acs</code>.</li>
+  <li>Set the <strong>Audience URI (Entity ID)</strong> to <code>https://auth.quillstack.example/saml/{workspace_id}</code>.</li>
+  <li>Set the Name ID format to <em>EmailAddress</em>.</li>
+  <li>Download the Okta metadata XML and upload it in Quillstack under <em>Settings → Security → SSO</em>.</li>
+  <li>Click <strong>Test connection</strong>. Only after a successful test can you turn on <em>Enforce SSO</em>.</li>
+</ol>
+
+<h2>After enforcing SSO</h2>
+<p>Password login is disabled for everyone except up to two break-glass Admin accounts. New users who sign in through Okta are added automatically with the <em>Member</em> role (just-in-time provisioning). SCIM provisioning and deprovisioning is available on the Enterprise plan only.</p>
+</article>
+</body>
+</html>

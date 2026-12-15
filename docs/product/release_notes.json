@@ -1,0 +1,65 @@
+{
+  "doc_id": "PROD-RN",
+  "product": "Quillstack Flows",
+  "releases": [
+    {
+      "version": "4.0",
+      "release_date": "2025-01-15",
+      "highlights": [
+        "New pricing and plans launched",
+        "Redesigned visual builder",
+        "YAML export for all workflows"
+      ],
+      "breaking_changes": [],
+      "deprecations": []
+    },
+    {
+      "version": "4.1",
+      "release_date": "2025-04-02",
+      "highlights": [
+        "Outbound webhook signing with HMAC-SHA256 (X-Quill-Signature)",
+        "Webhook delivery log",
+        "Idempotency keys for run creation"
+      ],
+      "breaking_changes": [
+        "Unsigned outbound webhooks are no longer supported; every endpoint now has a signing secret."
+      ],
+      "deprecations": []
+    },
+    {
+      "version": "4.2",
+      "release_date": "2025-06-18",
+      "highlights": [
+        "New region: ap-southeast (Singapore)",
+        "AI Step (beta)",
+        "SSO setup wizard for Okta and Entra ID"
+      ],
+      "breaking_changes": [],
+      "deprecations": []
+    },
+    {
+      "version": "4.3",
+      "release_date": "2025-09-10",
+      "highlights": [
+        "AI Step generally available",
+        "Per-plan API v2 rate limits",
+        "AI usage budget caps"
+      ],
+      "breaking_changes": [],
+      "deprecations": [
+        "API v1 is deprecated and will be shut down on 2026-03-31. Migrate to /v2 endpoints; main differences: cursor pagination replaces page numbers, and run status 'pending' is renamed 'queued'."
+      ]
+    },
+    {
+      "version": "4.4",
+      "release_date": "2025-11-20",
+      "highlights": [
+        "240+ connectors (added SAP S/4HANA, Workday, NetSuite)",
+        "Chunk text step for large documents",
+        "Dark mode in the builder"
+      ],
+      "breaking_changes": [],
+      "deprecations": []
+    }
+  ]
+}

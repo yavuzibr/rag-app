@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DOCS_DIR = ROOT_DIR / "docs"
 CHROMA_DIR = ROOT_DIR / "chroma_db"
+TICKETS_CSV = DOCS_DIR / "support" / "support_tickets.csv"
 
 # --- API ---
 load_dotenv(ROOT_DIR / ".env")
@@ -37,6 +38,12 @@ CHUNK_OVERLAP_TOKENS = 50
 # --- Retrieval ---
 COLLECTION_NAME = f"quillstack_{ACTIVE_EMBEDDING}"
 TOP_K = 5
+
+FETCH_K = 20              # her arama yönteminden alınan aday sayısı
+MAX_CHUNKS_PER_DOC = 2    # çeşitlilik: bir dokümandan en fazla bu kadar chunk
+RETRIEVAL_MODE = "hybrid" # "dense" (sadece embedding) veya "hybrid" (embedding + BM25)
+RRF_K = 60                # Reciprocal Rank Fusion sabiti (literatürdeki standart değer)
+
 
 
 if __name__ == "__main__":
