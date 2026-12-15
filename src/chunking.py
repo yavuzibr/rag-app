@@ -1,9 +1,11 @@
 import csv
+import json
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 
 import frontmatter
+from html.parser import HTMLParser
 from pypdf import PdfReader
 from transformers import AutoTokenizer
 
@@ -157,13 +159,17 @@ def chunk_text(content: str, rel_path: str, fmt: str, doc_id: str,
 def chunk_markdown_file(path) -> list[Chunk]:
     post = frontmatter.load(path)
     meta = post.metadata
+    rel_path = path.relative_to(ROOT_DIR).as_posix()
+    # Doküman durumu TEK kaynaktan gelir: manifest. Front matter'daki "status"
+    # başka bir anlam taşıyabilir (ör. postmortem'de olayın durumu: "closed").
+    entry = load_manifest().get(rel_path, {})
     return chunk_text(
         content=post.content,
-        rel_path=path.relative_to(ROOT_DIR).as_posix(),
+        rel_path=rel_path,
         fmt="md",
         doc_id=meta.get("doc_id", path.stem),
-        status=str(meta.get("status", "current")),
-        last_updated=str(meta.get("last_updated", "")),
+        status=entry.get("status") or str(meta.get("status", "current")),
+        last_updated=str(meta.get("last_updated") or entry.get("effective_or_updated", "")),
     )
 
 
@@ -194,7 +200,84 @@ def pdf_to_markdown(path, title: str) -> str:
     return "\n".join(lines)
 
 
-def chunk_pdf_file(path) -> list[Chunk]:
+# ---------- HTML ----------
+class _HTMLToMarkdown(HTMLParser):
+    """Yardım merkezi sayfalarını Markdown'a çevirir; menü, footer ve 'ilgili makaleler' atılır."""
+    SKIP_TAGS = {"nav", "footer", "head", "script", "style"}
+    SKIP_CLASSES = {"meta", "related"}
+    VOID_TAGS = {"meta", "br", "img", "hr", "input", "link"}
+    PREFIX = {"h1": "# ", "h2": "## ", "h3": "### ", "li": "- ", "p": "", "tr": ""}
+
+    def __init__(self):
+        super().__init__()
+        self.lines, self.buffer, self.skip_depth, self.block = [], [], 0, None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.VOID_TAGS:
+            return
+        classes = set((dict(attrs).get("class") or "").split())
+        if self.skip_depth or tag in self.SKIP_TAGS or classes & self.SKIP_CLASSES:
+            self.skip_depth += 1
+            return
+        if tag in self.PREFIX:
+            self.block, self.buffer = tag, []
+        elif tag in ("td", "th") and self.buffer:
+            self.buffer.append(" | ")              # tablo hücrelerini ayır
+
+    def handle_endtag(self, tag):
+        if tag in self.VOID_TAGS:
+            return
+        if self.skip_depth:
+            self.skip_depth -= 1
+            return
+        if tag == self.block:
+            text = re.sub(r"\s+", " ", "".join(self.buffer)).strip()
+            if text:
+                if tag.startswith("h"):
+                    self.lines.append("")           # başlıktan önce boş satır
+                self.lines.append(self.PREFIX[tag] + text)
+            self.block, self.buffer = None, []
+
+    def handle_data(self, data):
+        if not self.skip_depth and self.block:
+            self.buffer.append(data)
+
+
+def html_to_markdown(path, title: str) -> str:
+    parser = _HTMLToMarkdown()
+    parser.feed(path.read_text(encoding="utf-8"))
+    return "\n".join(parser.lines)
+
+
+# ---------- JSON ----------
+def json_to_markdown(path, title: str) -> str:
+    """Bilinen iki JSON yapısını Markdown'a çevirir. Her kayıt kendi ## başlığını alır,
+    böylece her kayıt tek bir chunk olur."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    if "items" in data:                               # FAQ: soru-cevap kayıtları
+        lines = ["# Quillstack FAQ"]
+        for item in data["items"]:
+            lines += ["", f"## {item['category']}: {item['question']}", item["answer"]]
+        return "\n".join(lines)
+
+    if "releases" in data:                            # Sürüm notları
+        lines = [f"# Release notes — {data.get('product', 'Quillstack')}"]
+        for r in data["releases"]:
+            lines += ["", f"## Version {r['version']} ({r['release_date']})"]
+            for label, key in (("Highlights", "highlights"), ("Breaking changes", "breaking_changes"),
+                               ("Deprecations", "deprecations")):
+                if r.get(key):
+                    lines.append(f"{label}:")
+                    lines += [f"- {x}" for x in r[key]]
+        return "\n".join(lines)
+
+    raise ValueError(f"Bilinmeyen JSON yapısı: {path.name}")
+
+
+# ---------- Dönüştürülen formatlar için ortak yol ----------
+def chunk_converted_file(path, fmt: str, to_markdown) -> list[Chunk]:
+    """PDF, HTML ve JSON: önce Markdown'a çevrilir, metadata manifest'ten okunur."""
     rel_path = path.relative_to(ROOT_DIR).as_posix()
     entry = load_manifest().get(rel_path)
     if entry is None:
@@ -202,9 +285,9 @@ def chunk_pdf_file(path) -> list[Chunk]:
         entry = {"doc_id": path.stem, "title": path.stem, "status": "current",
                  "effective_or_updated": ""}
     return chunk_text(
-        content=pdf_to_markdown(path, entry["title"]),
+        content=to_markdown(path, entry["title"]),
         rel_path=rel_path,
-        fmt="pdf",
+        fmt=fmt,
         doc_id=entry["doc_id"],
         status=entry["status"],
         last_updated=entry["effective_or_updated"],
@@ -215,7 +298,13 @@ def chunk_pdf_file(path) -> list[Chunk]:
 
 
 # ---------- Tek giriş noktası ----------
-CHUNKERS = {".md": chunk_markdown_file, ".pdf": chunk_pdf_file}
+# CSV burada yok: destek talepleri vektör aramasına değil, SQL yoluna gider (sql_tool.py)
+CHUNKERS = {
+    ".md":   chunk_markdown_file,
+    ".pdf":  lambda p: chunk_converted_file(p, "pdf", pdf_to_markdown),
+    ".html": lambda p: chunk_converted_file(p, "html", html_to_markdown),
+    ".json": lambda p: chunk_converted_file(p, "json", json_to_markdown),
+}
 
 
 def chunk_all_documents() -> list[Chunk]:
@@ -241,8 +330,10 @@ if __name__ == "__main__":
     print(f"Limit ({CHUNK_MAX_TOKENS}) aşan chunk: {sum(s > CHUNK_MAX_TOKENS for s in sizes)}")
     print("Status dağılımı:", dict(Counter(c.metadata["status"] for c in all_chunks)))
 
-    # İstersen bir PDF'in Markdown'a çevrilmiş halini gör: python src/chunking.py show
-    if len(sys.argv) > 1 and sys.argv[1] == "show":
-        pdf = DOCS_DIR / "policies" / "data_retention_policy_v2_2025.pdf"
-        title = load_manifest()[pdf.relative_to(ROOT_DIR).as_posix()]["title"]
-        print("\n" + pdf_to_markdown(pdf, title))
+    # Bir dosyanın Markdown'a çevrilmiş halini gör:
+    #   python src/chunking.py show docs/product/help_center_ai_step.html
+    if len(sys.argv) > 2 and sys.argv[1] == "show":
+        path = ROOT_DIR / sys.argv[2]
+        title = load_manifest().get(sys.argv[2], {}).get("title", path.stem)
+        converters = {".pdf": pdf_to_markdown, ".html": html_to_markdown, ".json": json_to_markdown}
+        print("\n" + converters[path.suffix](path, title))

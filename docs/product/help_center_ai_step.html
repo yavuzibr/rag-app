@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Using the AI Step | Quillstack Help Center</title>
+<meta name="doc_id" content="HELP-011">
+<meta name="last_updated" content="2025-09-10">
+</head>
+<body>
+<nav>Home &gt; Help Center &gt; Building workflows &gt; AI Step</nav>
+<article>
+<h1>Using the AI Step</h1>
+<p class="meta">Last updated 10 September 2025 · 4 min read</p>
+
+<p>The AI Step lets a workflow call a large language model to classify, extract or summarize data. It became generally available in release 4.3 after a beta period that started in release 4.2.</p>
+
+<h2>Supported tasks</h2>
+<ul>
+  <li><strong>Classify</strong> — pick one label from a list you provide (for example, routing support emails).</li>
+  <li><strong>Extract</strong> — return structured JSON from unstructured text, validated against a JSON schema.</li>
+  <li><strong>Summarize</strong> — produce a summary with a maximum length you set.</li>
+  <li><strong>Custom prompt</strong> — free-form instructions (Business and Enterprise only).</li>
+</ul>
+
+<h2>Limits</h2>
+<table>
+  <tr><th>Limit</th><th>Value</th></tr>
+  <tr><td>Max input tokens per call</td><td>32,000</td></tr>
+  <tr><td>Max output tokens per call</td><td>4,000</td></tr>
+  <tr><td>Timeout</td><td>60 seconds</td></tr>
+  <tr><td>Price</td><td>$0.002 per 1,000 tokens (input + output)</td></tr>
+</table>
+
+<h2>Data handling</h2>
+<p>Data sent to the AI Step is processed in the same region as your workspace. Quillstack's model providers are contractually prohibited from training on customer data. Prompts and responses are stored with the run logs and follow the same retention period as other run logs.</p>
+
+<h2>Monthly budget cap</h2>
+<p>Admins can set a monthly AI Step spending cap under <em>Settings → Billing → AI usage</em>. When the cap is reached, AI Steps fail with the error <code>ai_budget_exceeded</code> until the next month or until the cap is raised.</p>
+
+<div class="related">
+  <h3>Related articles</h3>
+  <ul><li>Troubleshooting: context_length_exceeded</li><li>Pricing and plans</li></ul>
+</div>
+</article>
+<footer>© 2025 Quillstack Inc.</footer>
+</body>
+</html>
