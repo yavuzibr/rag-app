@@ -632,6 +632,3 @@ python src/ablation_status_filter.py
 ---
 
 
-**Author:** [Yavuz İbrahim](https://github.com/yavuzibr)
-
-**Repository:** [github.com/yavuzibr/rag-app](https://github.com/yavuzibr/rag-app)
